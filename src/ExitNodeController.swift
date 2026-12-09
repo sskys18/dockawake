@@ -22,6 +22,7 @@ struct SurfsharkServer: Equatable {
         SurfsharkServer(id: "sg-sng", label: "Singapore"),
         SurfsharkServer(id: "us-lax", label: "US · Los Angeles"),
         SurfsharkServer(id: "uk-lon", label: "UK · London"),
+        SurfsharkServer(id: "hk-hkg", label: "Hong Kong"),
     ]
 
     static func label(for id: String) -> String {
