@@ -730,61 +730,35 @@ final class CoreBehaviorTests: XCTestCase {
         XCTAssertEqual(HotspotController.parse("en0: flags=8863<UP>\n"), .off)
     }
 
-    func testExitNodeParseReportsSurfsharkNodeOtherNodeOffAndStopped() {
-        func status(_ backend: String, _ peers: String) -> Data {
-            Data(#"{"BackendState":"\#(backend)","Peer":{\#(peers)}}"#.utf8)
-        }
-        let oci = #""a":{"HostName":"exit-node","TailscaleIPs":["100.64.0.1"],"ExitNode":true}"#
-        let other = #""b":{"HostName":"home","TailscaleIPs":["100.1.2.3"],"ExitNode":true}"#
-        let idle = #""a":{"HostName":"exit-node","TailscaleIPs":["100.64.0.1"],"ExitNode":false}"#
-
-        XCTAssertEqual(ExitNodeController.parse(status("Running", oci), nodeIP: "100.64.0.1"), .on(server: ""))
-        XCTAssertEqual(ExitNodeController.parse(status("Running", other), nodeIP: "100.64.0.1"), .other("home"))
-        XCTAssertEqual(ExitNodeController.parse(status("Running", idle), nodeIP: "100.64.0.1"), .off)
-        XCTAssertEqual(ExitNodeController.parse(status("Stopped", oci), nodeIP: "100.64.0.1"), .unavailable("Tailscale Stopped"))
-        XCTAssertEqual(ExitNodeController.parse(Data("nope".utf8), nodeIP: "100.64.0.1"), .unavailable("unreadable tailscale status"))
-    }
-
-    func testExitNodeSelectSwitchesOCIServerThenSelectsNodeAndReadsBackCountry() {
-        func ok(_ text: String) -> CommandResult {
-            CommandResult(status: 0, output: Data(text.utf8), timedOut: false, exceededOutputLimit: false)
-        }
-        let selected = #"{"BackendState":"Running","Peer":{"a":{"TailscaleIPs":["100.64.0.1"],"ExitNode":true}}}"#
-        let runner = RecordingRunner(results: [ok("sg-sng\n"), ok(""), ok(selected), ok("sg-sng\n")])
+    func testSurfsharkSelectSwitchesOCIServerOnlyAndReportsIt() {
+        let runner = RecordingRunner(results: [CommandResult(status: 0, output: Data("sg-sng\n".utf8), timedOut: false, exceededOutputLimit: false)])
         let done = expectation(description: "selected")
-        var final: ExitNodeState?
-        ExitNodeController(nodeIP: "100.64.0.1", runner: runner).select(server: "sg-sng") { final = $0; done.fulfill() }
+        var final: SurfsharkState?
+        SurfsharkController(nodeIP: "100.64.0.1", runner: runner).select(server: "sg-sng") { final = $0; done.fulfill() }
         wait(for: [done], timeout: 2)
 
-        XCTAssertEqual(final, .on(server: "sg-sng"))
-        XCTAssertEqual(runner.calls.map(\.executable), ["/usr/bin/ssh", "/opt/homebrew/bin/tailscale", "/opt/homebrew/bin/tailscale", "/usr/bin/ssh"])
+        XCTAssertEqual(final, .server("sg-sng"))
+        XCTAssertEqual(runner.calls.map(\.executable), ["/usr/bin/ssh"])
         XCTAssertEqual(runner.calls[0].arguments.last, "sg-sng")
-        XCTAssertEqual(runner.calls[1].arguments, ["set", "--exit-node=100.64.0.1"])
-        XCTAssertEqual(runner.calls[3].arguments.last, "status")
     }
 
-    func testExitNodeSelectLeavesExitNodeAloneWhenOCISwitchFails() {
-        let failed = CommandResult(status: 1, output: Data(), timedOut: false, exceededOutputLimit: false)
-        let runner = RecordingRunner(results: [failed])
+    func testSurfsharkSelectReportsFailedSwitch() {
+        let runner = RecordingRunner(results: [CommandResult(status: 1, output: Data(), timedOut: false, exceededOutputLimit: false)])
         let done = expectation(description: "failed")
-        var final: ExitNodeState?
-        ExitNodeController(nodeIP: "100.64.0.1", runner: runner).select(server: "us-lax") { final = $0; done.fulfill() }
+        var final: SurfsharkState?
+        SurfsharkController(nodeIP: "100.64.0.1", runner: runner).select(server: "us-lax") { final = $0; done.fulfill() }
         wait(for: [done], timeout: 2)
 
         XCTAssertEqual(final, .unavailable("switch to us-lax failed"))
-        XCTAssertEqual(runner.calls.count, 1)
     }
 
-    func testExitNodeSelectOffOnlyClearsTailscaleExitNode() {
-        let ok = CommandResult(status: 0, output: Data(#"{"BackendState":"Running","Peer":{}}"#.utf8), timedOut: false, exceededOutputLimit: false)
-        let runner = RecordingRunner(results: [ok, ok])
-        let done = expectation(description: "off")
-        var final: ExitNodeState?
-        ExitNodeController(nodeIP: "100.64.0.1", runner: runner).select(server: nil) { final = $0; done.fulfill() }
-        wait(for: [done], timeout: 2)
-
-        XCTAssertEqual(final, .off)
-        XCTAssertEqual(runner.calls.map(\.arguments), [["set", "--exit-node="], ["status", "--json"]])
+    func testSurfsharkStateReadsOCIAndNeedsConfig() {
+        let ok = RecordingRunner(results: [CommandResult(status: 0, output: Data("hk-hkg\n".utf8), timedOut: false, exceededOutputLimit: false)])
+        XCTAssertEqual(SurfsharkController(nodeIP: "100.64.0.1", runner: ok).currentState(), .server("hk-hkg"))
+        XCTAssertEqual(ok.calls[0].arguments.last, "status")
+        let down = RecordingRunner(results: [CommandResult(status: 255, output: Data(), timedOut: false, exceededOutputLimit: false)])
+        XCTAssertEqual(SurfsharkController(nodeIP: "100.64.0.1", runner: down).currentState(), .unavailable("OCI unreachable"))
+        XCTAssertEqual(SurfsharkController(nodeIP: nil, runner: down).currentState(), .unavailable("not configured"))
     }
 
 }

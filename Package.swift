@@ -23,7 +23,7 @@ let package = Package(
                 "ContainerCollector.swift",
                 "DashboardModels.swift",
                 "DetailCollectionSession.swift",
-                "ExitNodeController.swift",
+                "SurfsharkController.swift",
                 "HotspotController.swift",
                 "HotspotProxyCollector.swift",
                 "InstantHotspot.swift",

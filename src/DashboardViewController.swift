@@ -144,7 +144,7 @@ private enum DashboardCell {
 final class DashboardViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     var onAwakeChange: ((Bool) -> Void)?
     /// nil = off, otherwise a SurfsharkServer id.
-    var onSurfsharkChange: ((String?) -> Void)?
+    var onSurfsharkChange: ((String) -> Void)?
     var onHotspotChange: ((Bool) -> Void)?
     var onMobileChange: ((Bool) -> Void)?
     /// Asks the owner to stop the given containers and report, per container ID,
@@ -223,7 +223,6 @@ final class DashboardViewController: NSViewController, NSTableViewDataSource, NS
         awakeRow.alignment = .centerY
         awakeRow.spacing = 8
 
-        surfsharkPopup.addItem(withTitle: "Off")
         for server in SurfsharkServer.all {
             surfsharkPopup.addItem(withTitle: server.label)
             surfsharkPopup.lastItem?.representedObject = server.id
@@ -231,7 +230,7 @@ final class DashboardViewController: NSViewController, NSTableViewDataSource, NS
         surfsharkPopup.target = self
         surfsharkPopup.action = #selector(surfsharkPopupChanged)
         surfsharkPopup.setAccessibilityLabel("Surfshark country")
-        surfsharkPopup.toolTip = "Routes this Mac's internet traffic through the OCI exit node and the chosen Surfshark server. Tailnet traffic stays direct. The country is shared by every device using the exit node."
+        surfsharkPopup.toolTip = "Surfshark country of the OCI exit node, used by the devices that pick it in the Tailscale app (iPhone, iPad). This Mac never uses the exit node: it goes direct, or through the phone proxy on your hotspot."
         surfsharkPopup.isEnabled = false
         surfsharkStateLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         surfsharkStateLabel.textColor = .secondaryLabelColor
@@ -563,27 +562,26 @@ final class DashboardViewController: NSViewController, NSTableViewDataSource, NS
     }
 
     @objc private func surfsharkPopupChanged() {
+        guard let server = surfsharkPopup.selectedItem?.representedObject as? String else { return }
         surfsharkPopup.isEnabled = false
         surfsharkStateLabel.stringValue = "Applying…"
         surfsharkStateLabel.textColor = .secondaryLabelColor
-        onSurfsharkChange?(surfsharkPopup.selectedItem?.representedObject as? String)
+        onSurfsharkChange?(server)
     }
 
-    func updateSurfshark(_ state: ExitNodeState, applying: Bool) {
+    func updateSurfshark(_ state: SurfsharkState, applying: Bool) {
         precondition(Thread.isMainThread)
         let text: String
         let color: NSColor
-        var selected = 0
         switch state {
-        case let .on(server):
-            text = "On"; color = .systemGreen
-            selected = (SurfsharkServer.all.firstIndex { $0.id == server } ?? -1) + 1
-        case .off: text = ""; color = .secondaryLabelColor
-        case let .other(host): text = "Exit node \(host)"; color = .systemOrange
-        case let .unavailable(reason): text = reason; color = .systemOrange
+        case let .server(server):
+            text = ""; color = .secondaryLabelColor
+            surfsharkPopup.selectItem(at: SurfsharkServer.all.firstIndex { $0.id == server } ?? -1)
+        case let .unavailable(reason):
+            text = reason; color = .systemOrange
+            surfsharkPopup.selectItem(at: -1)
         }
-        surfsharkPopup.selectItem(at: selected)
-        if case .unavailable = state { surfsharkPopup.isEnabled = !applying } else { surfsharkPopup.isEnabled = !applying }
+        surfsharkPopup.isEnabled = !applying
         surfsharkStateLabel.stringValue = applying ? "Applying…" : text
         surfsharkStateLabel.textColor = color
     }

@@ -20,12 +20,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var escapeMonitor: Any?
     private var signalSources: [DispatchSourceSignal] = []
     private let localConfig = LocalConfig.load()
-    private lazy var exitNode = ExitNodeController(nodeIP: localConfig.exitNodeIP)
-    private var exitNodeState: ExitNodeState = .unavailable("checking") {
-        didSet { dashboard.updateSurfshark(exitNodeState, applying: exitNodeApplying) }
+    private lazy var surfshark = SurfsharkController(nodeIP: localConfig.exitNodeIP)
+    private var surfsharkState: SurfsharkState = .unavailable("checking") {
+        didSet { dashboard.updateSurfshark(surfsharkState, applying: surfsharkApplying) }
     }
-    private var exitNodeApplying = false {
-        didSet { dashboard.updateSurfshark(exitNodeState, applying: exitNodeApplying) }
+    private var surfsharkApplying = false {
+        didSet { dashboard.updateSurfshark(surfsharkState, applying: surfsharkApplying) }
     }
     private var dashboardStatusItem: NSStatusItem?
     private var networkMonitor: NWPathMonitor?
@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         summaryController?.start()
         keepAwakeController?.adoptCurrentState()
         installDashboardStatusItem()
-        refreshExitNodeState()
+        refreshSurfsharkState()
         refreshHotspotState()
         installNetworkWatcher()
     }
@@ -91,9 +91,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The controls shared by the menu bar and Dock menus, so both always offer the same thing.
     /// Menus are built synchronously, so they show the last read state and start a fresh read.
     private func controlMenuItems() -> [NSMenuItem] {
-        refreshExitNodeState()
+        refreshSurfsharkState()
         refreshHotspotState()
-        return [mobileMenuItem(), .separator(), keepAwakeMenuItem(), hotspotMenuItem(), exitNodeMenuItem()]
+        return [mobileMenuItem(), .separator(), keepAwakeMenuItem(), hotspotMenuItem(), surfsharkMenuItem()]
     }
 
     /// Both Keep Awake and the hotspot on, the setup for working off the phone.
@@ -219,11 +219,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The Dock menu is built synchronously, so it shows the last read state and starts a fresh read.
-    private func refreshExitNodeState() {
+    private func refreshSurfsharkState() {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
-            let state = self.exitNode.currentState()
-            DispatchQueue.main.async { self.exitNodeState = state }
+            let state = self.surfshark.currentState()
+            DispatchQueue.main.async { self.surfsharkState = state }
         }
     }
 
@@ -258,8 +258,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dashboard.onAwakeChange = { [weak self] desired in
             self?.keepAwakeController?.setDesired(desired)
         }
-        dashboard.onSurfsharkChange = { [weak self] desired in
-            self?.setExitNode(desired)
+        dashboard.onSurfsharkChange = { [weak self] server in
+            self?.setSurfshark(server)
         }
         dashboard.onHotspotChange = { [weak self] desired in
             self?.setHotspot(desired)
@@ -313,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func openDashboard() {
-        refreshExitNodeState()
+        refreshSurfsharkState()
         refreshHotspotState()
         if !window.isVisible || window.isMiniaturized {
             if detailSession == nil { startDetailSession() }
@@ -375,28 +375,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         keepAwakeController?.setDesired(!enabled)
     }
 
-    private func exitNodeMenuItem() -> NSMenuItem {
+    private func surfsharkMenuItem() -> NSMenuItem {
         let item = NSMenuItem(title: "Surfshark", action: nil, keyEquivalent: "")
-        if exitNodeApplying {
+        if surfsharkApplying {
             item.title = "Surfshark: Applying…"
             return item
         }
         var current: String?
-        switch exitNodeState {
-        case let .on(server):
+        switch surfsharkState {
+        case let .server(server):
             current = server
             item.title = "Surfshark: \(SurfsharkServer.label(for: server))"
-        case .off: item.title = "Surfshark: Off"
-        case let .other(host): item.title = "Surfshark (exit node now \(host))"
         case let .unavailable(reason): item.title = "Surfshark: \(reason)"
         }
         let submenu = NSMenu()
-        let off = NSMenuItem(title: "Off", action: #selector(selectExitNode(_:)), keyEquivalent: "")
-        off.target = self
-        off.state = exitNodeState == .off ? .on : .off
-        submenu.addItem(off)
         for server in SurfsharkServer.all {
-            let choice = NSMenuItem(title: server.label, action: #selector(selectExitNode(_:)), keyEquivalent: "")
+            let choice = NSMenuItem(title: server.label, action: #selector(selectSurfshark(_:)), keyEquivalent: "")
             choice.target = self
             choice.representedObject = server.id
             choice.state = current == server.id ? .on : .off
@@ -406,16 +400,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return item
     }
 
-    @objc private func selectExitNode(_ sender: NSMenuItem) {
-        setExitNode(sender.representedObject as? String)
+    @objc private func selectSurfshark(_ sender: NSMenuItem) {
+        guard let server = sender.representedObject as? String else { return }
+        setSurfshark(server)
     }
 
-    private func setExitNode(_ server: String?) {
-        guard !exitNodeApplying else { return }
-        exitNodeApplying = true
-        exitNode.select(server: server) { [weak self] state in
-            self?.exitNodeApplying = false
-            self?.exitNodeState = state
+    private func setSurfshark(_ server: String) {
+        guard !surfsharkApplying else { return }
+        surfsharkApplying = true
+        surfshark.select(server: server) { [weak self] state in
+            self?.surfsharkApplying = false
+            self?.surfsharkState = state
         }
     }
 
