@@ -59,6 +59,20 @@ Inspired by [Capsomnia](https://github.com/fuji-mak/Capsomnia), which uses Caps 
 - Xcode command line tools (`swiftc`, `clang`)
 - Administrator access during installation
 
+## Where to start
+
+- **Monitor the Mac:** install the app, open the Dock icon, and use Overview or the Processes,
+  Containers, and Launch Agents sections. The core dashboard does not require the optional
+  iPhone hotspot or Surfshark integrations.
+- **Keep the Mac awake with the lid closed:** use the Keep Awake switch in the dashboard or
+  Dock menu. It changes the system sleep setting, not just an app-local timer. Turn it off when
+  the work is done, or quit the app so its final helper call restores normal sleep.
+- **Use iPhone hotspot controls:** the phone must share your Apple ID with the Mac. Hotspot
+  controls are separate from the ordinary dashboard and Keep Awake switch.
+- **Use Surfshark controls:** this is an optional OCI integration, not a VPN tunnel running on
+  the Mac. It needs the configured exit node, Tailscale connectivity, and restricted SSH key
+  described in the feature and security sections below.
+
 ## Install
 
 ```bash
